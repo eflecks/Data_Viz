@@ -91,7 +91,7 @@ def plot_distribution_bar(df, plot_var, color_var, by, w=500, h=150):
               "xrotation":      35,
               "show_legend":    False,
               "xlabel":         "",
-              "tools":          ["hover"],
+              "tools":          ["hover", "save"],
               "cmap":           cdict,
               "multi_level":    False, 
               "responsive":     True, 
@@ -216,7 +216,9 @@ distr_by_donor = get_combination_counts(cells_df, "donor")
 distr_by_cell = get_combination_counts(cells_df, "cell")
 
 
-
+############################################################
+#                   UMAP and distribution                  #
+############################################################
 color_by_select = pn.ui.Select(label='color by', 
                                value="cell_type", 
                                options=['tissue', 'cell_type'])
@@ -262,7 +264,6 @@ qc_overview = pn.Row(qc_scatter, hist_dmap)
 page = pn.ui.Page(
     main = [distribution_overview, qc_overview]
     #header=[selected],
-    #main=[plots],
     #sidebar=[art],
     #logo='https://github.com/allisonhorst/palmerpenguins/raw/main/man/figures/logo.png',
     #title="Palmer Penguins"
