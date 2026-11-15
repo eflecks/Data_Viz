@@ -11,12 +11,9 @@ pn.extension()
 
 
 # HELPER FUNCTIONS
-@pn.cache # only read data once
-def get_UMAP_data():
-    df = pd.read_csv("data/raw_umap.csv")
-    return df
 
-cdict = {"lung":  '#ffff33',
+
+COLORDICT = {"lung":  '#ffff33',
                         "breast": '#377eb8',
                         "skin epidermis": '#4daf4a',
                         "liver": '#984ea3',
@@ -35,10 +32,23 @@ cdict = {"lung":  '#ffff33',
                         "yes":  '#e41a1c',
                         "no": '#377eb8',
                         "other": '#999999'}
+CELLDIM = hv.dim("cell_type").categorize(COLORDICT, default="#555555")
+TISSUEDIM = hv.dim("tissue").categorize(COLORDICT, default="#555555")
+
+############################################################
+#                        DATA LOADING                      #
+############################################################
 
 
 @pn.cache # only read data once
+def get_UMAP_data():
+    """read umap data from csv file"""
+    df = pd.read_csv("data/raw_umap.csv")
+    return df
+
+@pn.cache # only read data once
 def get_combination_counts(data, by):
+    """get number of cells/donors per tissue-celltype combination"""
     # get counts by combination
     df = pd.DataFrame(columns=["cell_type", "tissue", by])
     cells_list = data["cell_type"].unique()
@@ -57,12 +67,34 @@ def get_combination_counts(data, by):
                     
     return df
 
+@pn.cache
+def get_lasso_results():
+    """read files with lasso results"""
+    alphas = pd.read_csv("data/all_alphas.csv", index_col=0)
+    coeffs = pd.read_csv("data/all_coeffs.csv", index_col=0)
+    train_preds = pd.read_csv("data/all_train_preds.csv", index_col=0)
+    test_preds = pd.read_csv("data/all_test_preds.csv", index_col=0)
+    ages = pd.read_csv("data/all_ages.csv", index_col=0)
+    significant_genes = pd.read_csv("data/all_significant_genes.csv", index_col=0)
+    metrics = pd.read_csv("data/individual_metrics.csv", index_col=0)
+    return {"alpha": alphas,
+            "coeffs": coeffs,
+            "train_preds": train_preds,
+            "test_preds": test_preds,
+            "ages": ages,
+            "significant_genes": significant_genes,
+            "metrics": metrics}
 
 
 
-# PLOTTING FUNCTIONS
+
+############################################################
+#                    PLOTTING FUNCTIONS                    #
+############################################################
+# for data overview (UMAP + bars)
 def plot_Umap(data, color_var):
-    colors = [cdict[x] for x in data[color_var].unique()]
+    """plot UMAP colored by color_var"""
+    colors = [COLORDICT[x] for x in data[color_var].unique()]
     # todo convert to dim
     overlay = data.hvplot("Umap_1", "Umap_2", by=color_var, kind="scatter", 
                             color=colors,
@@ -75,13 +107,10 @@ def plot_Umap(data, color_var):
                                yaxis=None, xaxis=None,
                                legend_opts={"click_policy": "hide"}#, 'title': ""}
                                ).opts(default_tools=[], tools=["reset"])
-    # TODO: dynamic sizing
     return overlay
 
-
-
-
 def plot_distribution_bar(df, plot_var, color_var, by, w=500, h=150):
+    """plot cell/donor counts per tissue/cell type, stack/group by color_var"""
     if by == "donor":
             formatter = "%d"
     else:
@@ -92,7 +121,7 @@ def plot_distribution_bar(df, plot_var, color_var, by, w=500, h=150):
               "show_legend":    False,
               "xlabel":         "",
               "tools":          ["hover", "save"],
-              "cmap":           cdict,
+              "cmap":           COLORDICT,
               "multi_level":    False, 
               "responsive":     True, 
               "min_height":     175, 
@@ -136,12 +165,8 @@ def plot_distribution_bar(df, plot_var, color_var, by, w=500, h=150):
     # TODO: bar ordering
     # TODO: on tap show donor names or seomthing, and cell nr??
 
-
-
-
-
-
 def make_bar_tabs(distr_by_donor, distr_by_cell, color_var):
+    """arrange bar graphs of cell/donor counts in tabs"""
     donor_bars = pn.Column(plot_distribution_bar(distr_by_donor, plot_var="tissue", 
                             color_var=color_var, by="donor"),
                            plot_distribution_bar(distr_by_donor, plot_var="cell_type", 
@@ -156,11 +181,9 @@ def make_bar_tabs(distr_by_donor, distr_by_cell, color_var):
         ("by cell", cell_bars)
     )
 
-
-
-
-
+# for QC (scatter and histograms)
 def QC_scatter(data):
+    """create scatter of nfeat by ncount colored by mtpercent"""
     import hvplot.pandas
     from bokeh.models import NumeralTickFormatter
     def format_axes(plot):
@@ -183,9 +206,8 @@ def QC_scatter(data):
 # TODO: range limit and counter would be cool? then move colorbar to the range tool
 # TODO: toolbar location
 
-
-
 def QC_hist(data):
+    """make histograms of mtpct, ncount, nfeat"""
     from bokeh.models import NumeralTickFormatter
     # TODO: label, tools, density?
     hist = data.hvplot.hist(y=["mt_pct", "ncount_RNA", "nfeat_RNA"], subplots=True,
@@ -204,11 +226,53 @@ def QC_hist(data):
     return hist.opts(toolbar=None)
     # TODO: link with tap tool??
 
+# Lasso results
+def lasso_scatter(preds, metrics, by, selected_celltypes, selected_tissues):
+    """create lasso prediction vs true age scatter plots"""
+
+    if by=="tissue":
+        # sep by tissue, color by celltype
+        c = CELLDIM
+        b = "cell_type"
+        sel = selected_tissues
+        other = "cell_type"
+        o = selected_celltypes
+    elif by=="cell_type":
+        c = TISSUEDIM
+        b = "tissue"
+        sel = selected_celltypes
+        other = "tissue"
+        o = selected_tissues
+
+    # identity line - TODO: de-emphasize, label clearly
+    id_line = hv.Curve([(20,20), (100,100)]).opts(line_dash="dashed", color="#C9C9C9", line_width=1.5)
+
+    # aggregate plots
+    plot_list = []
+    for x in preds[by].unique():
+        if not x in sel: continue # skip non-selected
+        r = metrics[(metrics[by]==x) & (metrics[other].isin(o))]["pearson_corr"].mean()
+        s = metrics[(metrics[by]==x) & (metrics[other].isin(o))]["lin_slope"].mean()
+            
+        p = preds[(preds[by]==x) &
+                  (preds[other].isin(o))].hvplot(kind="scatter", x="true_age", y="median", 
+                                by=b, color=c, 
+                                size=20, line_color = "black", line_width=0.75,
+                                ylabel = "median predicted age (test set)", title=x,
+                                xlabel="true chronological age", marker="circle", responsive=True, aspect=1,
+                                min_height=200, legend_opts={"click_policy": "hide"}, legend="top")
+        slope = hv.Curve([(20,20*s), (100,100*s)]).opts(line_dash="dashed", color="#000000", line_width=1.5)
+        # TODO: intercept
+        corr = hv.Text(35, 95, f'r = {r:.3f}')
+        plot_list.append(slope*id_line*p*corr)
+    
+    return hv.Layout(plot_list).cols(3) # todo: move legend to free plot at the end
 
 
 
-
-# LAYOUT DEFINITIONS
+############################################################
+#                     LAYOUT DEFINITIONS                   #
+############################################################
 from holoviews import streams
 
 cells_df = get_UMAP_data()
@@ -229,9 +293,22 @@ bar_tabs = pn.bind(make_bar_tabs,
                    distr_by_donor=distr_by_donor, 
                    distr_by_cell=distr_by_cell,
                    color_var=color_by_select)
+# make bars available as floatpanel:
+float_bars = pn.ui.FloatPanel(bar_tabs, contained=False, status="closed",
+                              name="distribution", width=350, min_height=400) #todo: button placement?, button closing it again and updating status
 
-distribution_overview = pn.Column(color_by_select, 
-                                  pn.Row(umap, bar_tabs))
+
+float_button = pn.ui.Button(label="pop out")
+
+def pop_out(button):
+    float_bars.status="normalized"
+
+float_button.on_click(pop_out)
+
+
+
+
+distribution_overview = pn.Column(pn.Row(umap, pn.Column(float_button, bar_tabs)))
 
 
 
@@ -255,18 +332,52 @@ hist_dmap = hv.DynamicMap(filter_QC_hist, streams=[select_stream])
 qc_overview = pn.Row(qc_scatter, hist_dmap)
 
 
+############################################################
+#                       lasso plots                        #
+############################################################
+lasso_data = get_lasso_results()
+tissue_multiselect = pn.ui.MultiSelect(label="tissues", value=["breast", "lung", 
+                                                                 "ovary", "colorectum", 
+                                                                 "liver", "skin epidermis",
+                                                                 "uvea"],
+                                                        options=["breast", "lung", 
+                                                                 "ovary", "colorectum", 
+                                                                 "liver", "skin epidermis",
+                                                                 "uvea"])
+celltype_multiselect = pn.ui.MultiSelect(label="cell types", value=["TCD4", "TCD8",
+                                                                      "B cell", "mononuclear phagocyte"],
+                                                            options=["TCD4", "TCD8",
+                                                                      "B cell", "mononuclear phagocyte"])
+
+
+matrix = pn.bind(lasso_scatter, preds=lasso_data["test_preds"],
+                 metrics=lasso_data["metrics"],
+                 by=color_by_select,
+                 selected_tissues=tissue_multiselect,
+                 selected_celltypes=celltype_multiselect)
+# lasso_scatter(preds=lasso_data["test_preds"], metrics=lasso_data["metrics"], by="tissue", selected_celltypes=["TCD4", "TCD8"], selected_tissues=["breast", "lung"])
 
 
 
 ############################################################
 #                        page setup                        #
 ############################################################
+tabs = pn.ui.Tabs(("QC", qc_overview),
+                  ("Overview", distribution_overview),
+                  ("Results", matrix))
+
+sidebar = pn.Column(color_by_select,
+                    tissue_multiselect,
+                    celltype_multiselect)
+
 page = pn.ui.Page(
-    main = [distribution_overview, qc_overview]
-    #header=[selected],
-    #sidebar=[art],
+    theme_toggle=False,
+    main = [tabs, float_bars],
+    header=[],
+    sidebar=[sidebar],
+    sidebar_variant="permanent",
     #logo='https://github.com/allisonhorst/palmerpenguins/raw/main/man/figures/logo.png',
-    #title="Palmer Penguins"
+    title="scRNA Immunosenescence Analysis"
 )
 
 if pn.state.served:
