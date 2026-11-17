@@ -13,7 +13,8 @@ pn.extension()
 # HELPER FUNCTIONS
 
 
-COLORDICT = {"lung":  '#ffff33',
+COLORDICT = {# tissues           
+                        "lung":  '#ffff33',
                         "breast": '#377eb8',
                         "skin epidermis": '#4daf4a',
                         "liver": '#984ea3',
@@ -31,7 +32,10 @@ COLORDICT = {"lung":  '#ffff33',
             # tumor status
                         "yes":  '#e41a1c',
                         "no": '#377eb8',
-                        "other": '#999999'}
+                        "other": '#999999',
+            # study
+                        "Qian et al": "#e41a1c",
+                        "Azizi et al": "#377eb8"}
 CELLDIM = hv.dim("cell_type").categorize(COLORDICT, default="#555555")
 TISSUEDIM = hv.dim("tissue").categorize(COLORDICT, default="#555555")
 
@@ -85,6 +89,10 @@ def get_lasso_results():
             "significant_genes": significant_genes,
             "metrics": metrics}
 
+def read_gene_data():
+    genes = pd.read_csv("data/gene_counts.csv", index_col=0)
+    non_zero_coeffs = pd.read_csv("data/non_zero_coeffs.csv", index_col=0)
+    return genes, non_zero_coeffs
 
 
 
@@ -227,7 +235,7 @@ def QC_hist(data):
     # TODO: link with tap tool??
 
 # Lasso results
-def lasso_scatter(preds, metrics, by, selected_celltypes, selected_tissues):
+def lasso_scatter(preds, metrics, by, color_by, selected_celltypes, selected_tissues):
     """create lasso prediction vs true age scatter plots"""
     # TODO: fix color by and by situation
 
@@ -283,6 +291,15 @@ def lasso_scatter(preds, metrics, by, selected_celltypes, selected_tissues):
     
     return hv.Layout(plot_list).cols(ncol) # todo: move legend to free plot at the end
 
+# TODO: alphas and shit
+
+# gene explorer
+def make_gene_bars(genes, var):
+    return hv.Bars(genes, vdims=[var], kdims=["tissue", "cell_type"])\
+        .opts(responsive=True, min_height=300, xrotation=35,
+              color="cell_type", cmap=COLORDICT, show_legend=False,
+        tools=["tap", "hover"], default_tools=[]).opts(responsive=True, max_width=500, min_height=300, xrotation=35)
+
 
 
 ############################################################
@@ -301,8 +318,8 @@ m = 20 # margin
 #                   UMAP and distribution                  #
 ############################################################
 color_by_select = pn.ui.Select(label='color by', 
-                               value="cell_type", 
-                               options=['tissue', 'cell_type'])
+                               value="tissue", 
+                               options=['tissue', 'cell_type', "study"])
 
 umap = pn.bind(plot_Umap, data=cells_df, color_var=color_by_select)
 
@@ -311,12 +328,13 @@ bar_tabs = pn.bind(make_bar_tabs,
                    distr_by_cell=distr_by_cell,
                    color_var=color_by_select)
 # make bars available as floatpanel:
-float_bars = pn.ui.FloatPanel(pn.ui.Column(bar_tabs, width=350, min_height=400, max_height=500,
-                              sizing_mode="stretch_both"), contained=False, status="closed",
-                              name="distribution", sizing_mode="stretch_both", width=350) #todo: button placement?, button closing it again and updating status
+float_bars = pn.ui.FloatPanel(pn.ui.Paper(bar_tabs, width=350, margin=m, height=500), 
+                              contained=False, status="closed",
+                              name="distribution", width=350, height=500) 
+#todo: button closing it again and updating status
 
 
-float_button = pn.ui.Button(label="pop out")
+float_button = pn.ui.Button(label="show distribution")
 
 def pop_out(button):
     float_bars.status="normalized"
@@ -326,7 +344,7 @@ float_button.on_click(pop_out)
 
 
 
-distribution_overview = pn.ui.Column(pn.ui.Row(umap, pn.ui.Column(float_button, bar_tabs, sizing_mode="stretch_both"), margin=m, max_height=500), margin=m,
+distribution_overview = pn.ui.Column(pn.ui.Row(umap, bar_tabs, sizing_mode="stretch_both", margin=m, max_height=500), margin=m,
                                      sizing_mode="stretch_both")
 
 
@@ -371,7 +389,8 @@ celltype_multiselect = pn.ui.MultiSelect(label="cell types", value=["TCD4", "TCD
 
 matrix = pn.bind(lasso_scatter, preds=lasso_data["test_preds"],
                  metrics=lasso_data["metrics"],
-                 by=color_by_select,
+                 by="tissue",
+                 color_by=color_by_select,
                  selected_tissues=tissue_multiselect,
                  selected_celltypes=celltype_multiselect)
 # lasso_scatter(preds=lasso_data["test_preds"], metrics=lasso_data["metrics"], by="tissue", selected_celltypes=["TCD4", "TCD8"], selected_tissues=["breast", "lung"])
@@ -383,16 +402,72 @@ lasso_tab = pn.ui.Column(pn.pane.HoloViews(matrix), pn.ui.Divider(), table, marg
 
 
 ############################################################
+#                      gene explorer                       #
+############################################################
+genes, coeffs = read_gene_data()
+plot = make_gene_bars(genes, "non_zero_coeffs")
+
+
+#plot = hv.Bars(genes, vdims=["non_zero_coeffs"], kdims=["tissue", "cell_type"])\
+#        .opts(responsive=True, min_height=300, xrotation=35,
+#              color="cell_type", cmap=cdict, show_legend=False,
+#        tools=["tap", "hover"], default_tools=[]).opts(responsive=True, min_height=300, xrotation=35)
+
+tap = streams.Tap(source=plot)
+
+
+@pn.depends(tap.param.x, tap.param.y)
+def show_filtered_df(x,y):
+    if isinstance(x, float):
+        print("x is wrong")
+        x=None
+        #tap.update(x=None, y=None)
+
+    if not (x==None):
+        t, c = x
+        if y>genes[(genes.tissue==tap.x[0]) & (genes.cell_type==tap.x[1])]["non_zero_coeffs"].values[0]:
+            print("clicked outside bar")
+            #tap.update(x=None, y=None)
+    
+    if x == None: 
+        print("stream not instanced")
+        sorted = coeffs.groupby(["variable"])["value"].mean().sort_values(key=abs, ascending=False)#.hvplot.table()
+        frame = pd.DataFrame({"gene": sorted.index, "avg coeff": sorted})
+    else:
+        print("nice")
+        t, c = x
+        filtered = coeffs[(coeffs["tissue"]==t) & (coeffs["cell_type"]==c)].groupby("variable")["value"].mean().sort_values(key=abs, ascending=False) 
+        frame = pd.DataFrame({"gene": filtered.index, "avg coeff": filtered})
+    return frame.hvplot.table()
+
+@pn.depends(tap.param.x, tap.param.y)
+def print_stream(x, y):
+    return pn.ui.panel(f"x={x}, y={y}")
+
+
+gen = pn.ui.Column(plot, pn.ui.Column(print_stream, show_filtered_df))
+
+
+
+
+
+
+
+
+
+############################################################
 #                        page setup                        #
 ############################################################
 tabs = pn.ui.Tabs(("QC", qc_overview),
                   ("Overview", distribution_overview),
                   ("Model Eval", lasso_tab),
-                  ("Gene explorer", "test"))
+                  ("Gene explorer", gen))
 
 sidebar = pn.ui.Column(color_by_select,
                     tissue_multiselect,
-                    celltype_multiselect, margin=m)
+                    celltype_multiselect, 
+                    float_button,
+                    margin=m)
 
 page = pn.ui.Page(
     theme_toggle=False,

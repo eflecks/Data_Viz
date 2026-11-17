@@ -1,0 +1,29 @@
+,tissue,cell_type,significant_genes,non_zero_coeffs
+0,colorectum,TCD4,7262,1026
+1,colorectum,TCD8,7919,888
+2,colorectum,mononuclear phagocyte,8513,1072
+3,colorectum,B cell,6941,1108
+4,skin epidermis,TCD4,5712,243
+5,skin epidermis,TCD8,5908,69
+6,skin epidermis,mononuclear phagocyte,1207,488
+7,skin epidermis,B cell,5352,1005
+8,breast,TCD4,7781,1975
+9,breast,TCD8,5678,1246
+10,breast,mononuclear phagocyte,4495,1219
+11,breast,B cell,3567,638
+12,liver,TCD4,3117,593
+13,liver,TCD8,3948,504
+14,liver,mononuclear phagocyte,4608,806
+15,liver,B cell,3851,351
+16,ovary,TCD4,4792,913
+17,ovary,TCD8,5231,878
+18,ovary,mononuclear phagocyte,5976,748
+19,ovary,B cell,3979,586
+20,lung,TCD4,3437,1033
+21,lung,TCD8,3696,905
+22,lung,mononuclear phagocyte,4710,744
+23,lung,B cell,3403,887
+24,uvea,TCD4,6819,958
+25,uvea,TCD8,6480,36
+26,uvea,mononuclear phagocyte,5250,20
+27,uvea,B cell,3006,291
