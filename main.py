@@ -238,22 +238,22 @@ def QC_hist(data):
 def lasso_scatter(preds, metrics, by, color_by, selected_celltypes, selected_tissues):
     """create lasso prediction vs true age scatter plots"""
     # TODO: fix color by and by situation
+    if color_by == "tissue": c=TISSUEDIM
+    else: c=CELLDIM
 
     if by=="tissue":
         # sep by tissue, color by celltype
-        c = CELLDIM
         b = "cell_type"
         sel = selected_tissues
         other = "cell_type"
         o = selected_celltypes
     elif by=="cell_type":
-        c = TISSUEDIM
         b = "tissue"
         sel = selected_celltypes
         other = "tissue"
         o = selected_tissues
 
-    # identity line - TODO: de-emphasize, label clearly
+    # identity line - TODO: label clearly
     id_line = hv.Curve([(20,20), (100,100)]).opts(line_dash="dashed", color="#C9C9C9", line_width=1.5)
 
     # aggregate plots
@@ -298,7 +298,7 @@ def make_gene_bars(genes, var):
     return hv.Bars(genes, vdims=[var], kdims=["tissue", "cell_type"])\
         .opts(responsive=True, min_height=300, xrotation=35,
               color="cell_type", cmap=COLORDICT, show_legend=False,
-        tools=["tap", "hover"], default_tools=[]).opts(responsive=True, max_width=500, min_height=300, xrotation=35)
+        tools=["tap", "hover"], default_tools=[], max_width=500, max_height=500)
 
 
 
@@ -413,10 +413,10 @@ plot = make_gene_bars(genes, "non_zero_coeffs")
 #              color="cell_type", cmap=cdict, show_legend=False,
 #        tools=["tap", "hover"], default_tools=[]).opts(responsive=True, min_height=300, xrotation=35)
 
-tap = streams.Tap(source=plot)
+#tap = streams.Tap(source=plot)
 
 
-@pn.depends(tap.param.x, tap.param.y)
+#@pn.depends(tap.param.x, tap.param.y)
 def show_filtered_df(x,y):
     if isinstance(x, float):
         print("x is wrong")
@@ -440,12 +440,13 @@ def show_filtered_df(x,y):
         frame = pd.DataFrame({"gene": filtered.index, "avg coeff": filtered})
     return frame.hvplot.table()
 
-@pn.depends(tap.param.x, tap.param.y)
-def print_stream(x, y):
+#@pn.depends(tap.param.x, tap.param.y)
+#def print_stream(x, y):
     return pn.ui.panel(f"x={x}, y={y}")
 
-
-gen = pn.ui.Column(plot, pn.ui.Column(print_stream, show_filtered_df))
+sorted = coeffs.groupby(["variable"])["value"].mean().sort_values(key=abs, ascending=False)
+frame = pd.DataFrame({"gene": sorted.index, "avg coeff": sorted})
+gen = pn.ui.Row(plot, pn.pane.DataFrame(frame), margin=m)
 
 
 
