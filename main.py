@@ -72,14 +72,14 @@ def get_lasso_results():
     """read files with lasso results"""
     alphas = pd.read_csv("data/all_alphas.csv", index_col=0)
     coeffs = pd.read_csv("data/all_coeffs.csv", index_col=0)
-    train_preds = pd.read_csv("data/all_train_preds.csv", index_col=0)
+    #train_preds = pd.read_csv("data/all_train_preds.csv", index_col=0)
     test_preds = pd.read_csv("data/all_test_preds.csv", index_col=0)
     ages = pd.read_csv("data/all_ages.csv", index_col=0)
     significant_genes = pd.read_csv("data/all_significant_genes.csv", index_col=0)
     metrics = pd.read_csv("data/individual_metrics.csv", index_col=0)
     return {"alpha": alphas,
             "coeffs": coeffs,
-            "train_preds": train_preds,
+            #"train_preds": train_preds,
             "test_preds": test_preds,
             "ages": ages,
             "significant_genes": significant_genes,
@@ -229,6 +229,7 @@ def QC_hist(data):
 # Lasso results
 def lasso_scatter(preds, metrics, by, selected_celltypes, selected_tissues):
     """create lasso prediction vs true age scatter plots"""
+    # TODO: fix color by and by situation
 
     if by=="tissue":
         # sep by tissue, color by celltype
@@ -248,25 +249,39 @@ def lasso_scatter(preds, metrics, by, selected_celltypes, selected_tissues):
     id_line = hv.Curve([(20,20), (100,100)]).opts(line_dash="dashed", color="#C9C9C9", line_width=1.5)
 
     # aggregate plots
+    ncol=3
     plot_list = []
     for x in preds[by].unique():
         if not x in sel: continue # skip non-selected
+        if len(plot_list)%ncol != 0: 
+            #legend_indicator = False
+            #legend_loc = False
+            ylabel = ""
+        else: 
+            ylabel = "median predicted age (test set)"
+            #legend_indicator = True
+            #legend_loc = "bottom"
         r = metrics[(metrics[by]==x) & (metrics[other].isin(o))]["pearson_corr"].mean()
         s = metrics[(metrics[by]==x) & (metrics[other].isin(o))]["lin_slope"].mean()
+        i = metrics[(metrics[by]==x) & (metrics[other].isin(o))]["intercept"].mean()
+
             
         p = preds[(preds[by]==x) &
                   (preds[other].isin(o))].hvplot(kind="scatter", x="true_age", y="median", 
                                 by=b, color=c, 
                                 size=20, line_color = "black", line_width=0.75,
-                                ylabel = "median predicted age (test set)", title=x,
+                                ylabel = ylabel, title=x,
                                 xlabel="true chronological age", marker="circle", responsive=True, aspect=1,
-                                min_height=200, legend_opts={"click_policy": "hide"}, legend="top")
-        slope = hv.Curve([(20,20*s), (100,100*s)]).opts(line_dash="dashed", color="#000000", line_width=1.5)
-        # TODO: intercept
+                                min_height=150, legend="bottom", legend_opts={"click_policy": "hide"},
+                                legend_cols=3)#.opts("Scatter", show_legend= legend_indicator)
+
+
+        slope = hv.Curve([(20,20*s+i), (100,100*s+i)]).opts(line_dash="dashed", color="#000000", line_width=1.5)
+        # TODO: intercept, label
         corr = hv.Text(35, 95, f'r = {r:.3f}')
         plot_list.append(slope*id_line*p*corr)
     
-    return hv.Layout(plot_list).cols(3) # todo: move legend to free plot at the end
+    return hv.Layout(plot_list).cols(ncol) # todo: move legend to free plot at the end
 
 
 
@@ -278,6 +293,8 @@ from holoviews import streams
 cells_df = get_UMAP_data()
 distr_by_donor = get_combination_counts(cells_df, "donor")
 distr_by_cell = get_combination_counts(cells_df, "cell")
+
+m = 20 # margin
 
 
 ############################################################
@@ -294,8 +311,9 @@ bar_tabs = pn.bind(make_bar_tabs,
                    distr_by_cell=distr_by_cell,
                    color_var=color_by_select)
 # make bars available as floatpanel:
-float_bars = pn.ui.FloatPanel(bar_tabs, contained=False, status="closed",
-                              name="distribution", width=350, min_height=400) #todo: button placement?, button closing it again and updating status
+float_bars = pn.ui.FloatPanel(pn.ui.Column(bar_tabs, width=350, min_height=400, max_height=500,
+                              sizing_mode="stretch_both"), contained=False, status="closed",
+                              name="distribution", sizing_mode="stretch_both", width=350) #todo: button placement?, button closing it again and updating status
 
 
 float_button = pn.ui.Button(label="pop out")
@@ -308,7 +326,8 @@ float_button.on_click(pop_out)
 
 
 
-distribution_overview = pn.Column(pn.Row(umap, pn.Column(float_button, bar_tabs)))
+distribution_overview = pn.ui.Column(pn.ui.Row(umap, pn.ui.Column(float_button, bar_tabs, sizing_mode="stretch_both"), margin=m, max_height=500), margin=m,
+                                     sizing_mode="stretch_both")
 
 
 
@@ -329,7 +348,7 @@ def filter_QC_hist(index):
 
 hist_dmap = hv.DynamicMap(filter_QC_hist, streams=[select_stream])
 
-qc_overview = pn.Row(qc_scatter, hist_dmap)
+qc_overview = pn.ui.Row(qc_scatter, hist_dmap, margin=m, max_height=500)
 
 
 ############################################################
@@ -356,7 +375,11 @@ matrix = pn.bind(lasso_scatter, preds=lasso_data["test_preds"],
                  selected_tissues=tissue_multiselect,
                  selected_celltypes=celltype_multiselect)
 # lasso_scatter(preds=lasso_data["test_preds"], metrics=lasso_data["metrics"], by="tissue", selected_celltypes=["TCD4", "TCD8"], selected_tissues=["breast", "lung"])
-
+table = pn.pane.DataFrame(lasso_data["metrics"].loc[:,["tissue", "cell_type", "RMSE", 
+                                                       "pearson_corr", "corr_pval", "lin_slope", "Rsq", "intercept", "n_donors"]], 
+                          index=False, sizing_mode="stretch_both", max_height=800, min_height=500
+                          )
+lasso_tab = pn.ui.Column(pn.pane.HoloViews(matrix), pn.ui.Divider(), table, margin=m, sizing_mode="stretch_both")
 
 
 ############################################################
@@ -364,11 +387,12 @@ matrix = pn.bind(lasso_scatter, preds=lasso_data["test_preds"],
 ############################################################
 tabs = pn.ui.Tabs(("QC", qc_overview),
                   ("Overview", distribution_overview),
-                  ("Results", matrix))
+                  ("Model Eval", lasso_tab),
+                  ("Gene explorer", "test"))
 
-sidebar = pn.Column(color_by_select,
+sidebar = pn.ui.Column(color_by_select,
                     tissue_multiselect,
-                    celltype_multiselect)
+                    celltype_multiselect, margin=m)
 
 page = pn.ui.Page(
     theme_toggle=False,
@@ -376,7 +400,6 @@ page = pn.ui.Page(
     header=[],
     sidebar=[sidebar],
     sidebar_variant="permanent",
-    #logo='https://github.com/allisonhorst/palmerpenguins/raw/main/man/figures/logo.png',
     title="scRNA Immunosenescence Analysis"
 )
 
