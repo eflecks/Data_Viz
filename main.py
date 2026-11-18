@@ -237,7 +237,6 @@ def QC_hist(data):
 # Lasso results
 def lasso_scatter(preds, metrics, by, color_by, selected_celltypes, selected_tissues):
     """create lasso prediction vs true age scatter plots"""
-    # TODO: fix color by and by situation
     if color_by == "tissue": c=TISSUEDIM
     else: c=CELLDIM
 
@@ -276,20 +275,24 @@ def lasso_scatter(preds, metrics, by, color_by, selected_celltypes, selected_tis
             
         p = preds[(preds[by]==x) &
                   (preds[other].isin(o))].hvplot(kind="scatter", x="true_age", y="median", 
-                                by=b, color=c, 
+                                by=b, color=c, hover_cols=["true_age", "donor", "median", "cell_type"], 
                                 size=20, line_color = "black", line_width=0.75,
                                 ylabel = ylabel, title=x,
                                 xlabel="true chronological age", marker="circle", responsive=True, aspect=1,
-                                min_height=150, legend="bottom", legend_opts={"click_policy": "hide"},
-                                legend_cols=3)#.opts("Scatter", show_legend= legend_indicator)
+                                min_height=150, max_height=500, legend="bottom", legend_opts={"click_policy": "hide"},
+                                legend_cols=3)
+        p.opts(hover_tooltips=[("donor", "@donor"), ("age", "@true_age"),
+                               ("prediction", "@median"), ("cell type", "@cell_type")],
+                default_tools=[], tools=["save", "hover"])
 
 
         slope = hv.Curve([(20,20*s+i), (100,100*s+i)]).opts(line_dash="dashed", color="#000000", line_width=1.5)
-        # TODO: intercept, label
+        # TODO: label
         corr = hv.Text(35, 95, f'r = {r:.3f}')
         plot_list.append(slope*id_line*p*corr)
+    layout = hv.Layout(plot_list).cols(ncol)
     
-    return hv.Layout(plot_list).cols(ncol) # todo: move legend to free plot at the end
+    return layout # todo: move legend to free plot at the end
 
 # TODO: alphas and shit
 
@@ -398,7 +401,7 @@ table = pn.pane.DataFrame(lasso_data["metrics"].loc[:,["tissue", "cell_type", "R
                                                        "pearson_corr", "corr_pval", "lin_slope", "Rsq", "intercept", "n_donors"]], 
                           index=False, sizing_mode="stretch_both", max_height=800, min_height=500
                           )
-lasso_tab = pn.ui.Column(pn.pane.HoloViews(matrix), pn.ui.Divider(), table, margin=m, sizing_mode="stretch_both")
+lasso_tab = pn.ui.Column(pn.pane.HoloViews(matrix), table, margin=m, sizing_mode="stretch_both")
 
 
 ############################################################
