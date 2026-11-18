@@ -47,7 +47,7 @@ TISSUEDIM = hv.dim("tissue").categorize(COLORDICT, default="#555555")
 @pn.cache # only read data once
 def get_UMAP_data():
     """read umap data from csv file"""
-    df = pd.read_csv("data/raw_umap.csv")
+    df = pd.read_csv("data/raw_umap.csv", index_col=0)
     return df
 
 @pn.cache # only read data once
