@@ -210,6 +210,9 @@ class scRNAViewer(param.Parameterized):
             selected = self.selected_tissues
         else: selected = self.selected_cell_types
 
+        alert = pn.ui.Alert(title="Note", object="blood has too few donors to do a regression", 
+                            severity="info", closed=True)
+
         # get data
         preds = self.lasso_data["test_preds"]
         metrics = self.lasso_data["metrics"]
@@ -220,7 +223,8 @@ class scRNAViewer(param.Parameterized):
             metrics = metrics.filter(cond=metrics.cell_type.isin(self.selected_cell_types))
                 
         if not ((self.selected_tissues == None) or (self.selected_tissues==[])):
-            if self.selected_tissues ==["blood"]: return "blood has too few donors to do a regression"
+            if "blood" in self.selected_tissues: alert.closed=False
+            else: alert.closed=True
             preds = preds.filter(cond=preds.tissue.isin(self.selected_tissues))
             metrics = metrics.filter(cond=metrics.tissue.isin(self.selected_tissues))
          
@@ -243,7 +247,8 @@ class scRNAViewer(param.Parameterized):
 
             colors = [COLORDICT[y] for y in preds[self.color_by].unique()]
             print(colors)
-                     
+
+                     # TODO: panel alert if blood is selected
             p = preds[(preds[by]==x)].hvplot(kind="scatter", x="true_age", y="median", 
                             by=self.color_by, color=colors, 
                             hover_cols=["true_age", "donor", "median", "cell_type"], 
@@ -263,7 +268,7 @@ class scRNAViewer(param.Parameterized):
             plot_list.append(slope*id_line*p*corr)
             layout = hv.Layout(plot_list).cols(ncol)
              
-        return pn.pane.HoloViews(layout) # todo: move legend to free plot at the end
+        return pn.ui.Column(alert, pn.pane.HoloViews(layout)) # todo: move legend to free plot at the end
 
     @param.depends("selected_cell_types", "selected_tissues", "color_by")
     def lasso_table(self):
@@ -292,11 +297,15 @@ sidebar = pn.Param(test.param, show_name=False,
     'selected_cell_types': {"widget_type": pn.ui.MultiPill, "size": "small",
                             "description": "select cell types to filter by"}}
 )
-UMAP_and_bars = pn.ui.Row(sidebar, test.UMAP_plot, pn.ui.Tabs(("by cell", test.cell_bars),
+UMAP_and_bars = pn.ui.Row(test.UMAP_plot, pn.ui.Tabs(("by cell", test.cell_bars),
                                        ("by donor", test.donor_bars)))
 
-LASSO_eval = pn.ui.Row(sidebar, pn.ui.Row(test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both"))
+LASSO_eval = pn.ui.Row(test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both")
 
+
+layout = pn.ui.Row(sidebar, pn.ui.Tabs(("Overview", UMAP_and_bars),
+                                       ("Lasso eval", LASSO_eval),
+                                       ("Gene Explorer", "test")))
 
 if pn.state.served:
-    LASSO_eval.servable()
+    layout.servable()
