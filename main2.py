@@ -27,9 +27,9 @@ COLORDICT = {# tissues
                         "TCD8": "#f781bf",
                         "other": '#999999',
             # tumor status
-                        "yes":  '#e41a1c',
-                        "no": '#377eb8',
-                        "other": '#999999',
+                        "tumor":  '#e41a1c',
+                        "normal": '#377eb8',
+                        "lymphnode": '#999999',
             # study
                         "Qian et al": "#e41a1c",
                         "Azizi et al": "#377eb8",
@@ -84,7 +84,7 @@ class scRNAViewer(param.Parameterized):
     UMAP_data = get_UMAP_data()
     lasso_data = get_lasso_results()
 
-    color_by = param.Selector(default="tissue", 
+    color_by = param.Selector(default="cell_type", 
                               objects=["cell_type", "tissue", "sex", 
                                        "sample_type", "study"]) # age doesn't really work (non-categorical)
     selected_cell_types = param.ListSelector(objects=["TCD4", "TCD8", "B cell", 
@@ -98,6 +98,7 @@ class scRNAViewer(param.Parameterized):
     
     @param.depends("selected_cell_types", "selected_tissues", "color_by")
     def distribution_bars(self, plot_var, by):
+        from bokeh.models import NumeralTickFormatter
         if self.color_by=="age":
             cmap = "viridis"
         else:
@@ -106,7 +107,7 @@ class scRNAViewer(param.Parameterized):
         if by == "donor":
                     formatter = "%d"
         else:
-                    formatter = "%0.0f" # TODO fix
+                    formatter = NumeralTickFormatter(format="0.0a")#"%0.0f" # TODO fix
         kwargs = {"default_tools":  [],
                       "yformatter":     formatter,
                       "xrotation":      35,
@@ -204,9 +205,6 @@ class scRNAViewer(param.Parameterized):
     @param.depends("selected_cell_types", "selected_tissues", "color_by") # todo: add by param
     def lasso_plots(self):
         """create lasso prediction vs true age scatter plots"""
-        # TODO fix label - shows tissue when its being colored by cell type??
-        if self.color_by == "tissue": c=TISSUEDIM
-        else: c=CELLDIM # TODO: expand (gotta add more data) OR grey out options
         by="tissue" # TEMP
         if by=="tissue":
             selected = self.selected_tissues
@@ -215,13 +213,14 @@ class scRNAViewer(param.Parameterized):
         # get data
         preds = self.lasso_data["test_preds"]
         metrics = self.lasso_data["metrics"]
+
         
-        # TODO: just filter preds idiot
         if not ((self.selected_cell_types == None) or (self.selected_cell_types==[])): 
             preds = preds.filter(cond=preds.cell_type.isin(self.selected_cell_types))
             metrics = metrics.filter(cond=metrics.cell_type.isin(self.selected_cell_types))
                 
         if not ((self.selected_tissues == None) or (self.selected_tissues==[])):
+            if self.selected_tissues ==["blood"]: return "blood has too few donors to do a regression"
             preds = preds.filter(cond=preds.tissue.isin(self.selected_tissues))
             metrics = metrics.filter(cond=metrics.tissue.isin(self.selected_tissues))
          
@@ -229,12 +228,9 @@ class scRNAViewer(param.Parameterized):
         id_line = hv.Curve([(20,20), (100,100)]).opts(line_dash="dashed", color="#C9C9C9", line_width=1.5)
          
         # aggregate plots
-        ncol=5
+        ncol=2
         plot_list = []
-        for x in preds[by].unique(): # make plot for each category
-            if not ((self.selected_tissues == None) or (self.selected_tissues==[])): 
-                # if none are selected, all are selected
-                if not x in selected: continue # skip non-selected
+        for x in preds[by].unique(): # make plot for each category                    
 
             # remove labels except for first in row
             if len(plot_list)%ncol != 0: ylabel = ""
@@ -244,14 +240,17 @@ class scRNAViewer(param.Parameterized):
             r = metrics[(metrics[by]==x)]["pearson_corr"].mean()
             s = metrics[(metrics[by]==x)]["lin_slope"].mean()
             i = metrics[(metrics[by]==x)]["intercept"].mean()
-         
+
+            colors = [COLORDICT[y] for y in preds[self.color_by].unique()]
+            print(colors)
                      
             p = preds[(preds[by]==x)].hvplot(kind="scatter", x="true_age", y="median", 
-                            by=by, color=c, hover_cols=["true_age", "donor", "median", "cell_type"], 
+                            by=self.color_by, color=colors, 
+                            hover_cols=["true_age", "donor", "median", "cell_type"], 
                             size=20, line_color = "black", line_width=0.75,
                             ylabel = ylabel, title=x,
                             xlabel="true chronological age", marker="circle", responsive=True, aspect=1,
-                            min_height=150, max_height=500, legend="bottom", legend_opts={"click_policy": "hide"},
+                            min_height=250, max_height=500, legend="bottom", legend_opts={"click_policy": "hide"},
                             legend_cols=3)
             p.opts(hover_tooltips=[("donor", "@donor"), ("age", "@true_age"),
                                    ("prediction", "@median"), ("cell type", "@cell_type")],
@@ -264,7 +263,7 @@ class scRNAViewer(param.Parameterized):
             plot_list.append(slope*id_line*p*corr)
             layout = hv.Layout(plot_list).cols(ncol)
              
-        return layout # todo: move legend to free plot at the end
+        return pn.pane.HoloViews(layout) # todo: move legend to free plot at the end
 
     @param.depends("selected_cell_types", "selected_tissues", "color_by")
     def lasso_table(self):
@@ -282,21 +281,21 @@ class scRNAViewer(param.Parameterized):
         return table
 
 #########################################
-
+m=20
 test = scRNAViewer()
 sidebar = pn.Param(test.param, show_name=False,
                    widgets={
-    'color_by': {"widget_type": pn.ui.RadioButtonGroup, "size": "small",
+    'color_by': {"widget_type": pn.ui.Pill, "size": "small",
                  "description": "variable to color plots by"},
-    'selected_tissues': {"widget_type": pn.ui.CheckButtonGroup, "size": "small",
-                            "description": "select tissues to filter by", "orientation": "vertical"},
-    'selected_cell_types': {"widget_type": pn.ui.CheckButtonGroup, "size": "small",
-                            "description": "select cell types to filter by", "orientation": "vertical"}}
+    'selected_tissues': {"widget_type": pn.ui.MultiPill, "size": "small",
+                            "description": "select tissues to filter by"},
+    'selected_cell_types': {"widget_type": pn.ui.MultiPill, "size": "small",
+                            "description": "select cell types to filter by"}}
 )
 UMAP_and_bars = pn.ui.Row(sidebar, test.UMAP_plot, pn.ui.Tabs(("by cell", test.cell_bars),
                                        ("by donor", test.donor_bars)))
 
-LASSO_eval = pn.ui.Row(sidebar, pn.ui.Column(test.lasso_plots, test.lasso_table))
+LASSO_eval = pn.ui.Row(sidebar, pn.ui.Row(test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both"))
 
 
 if pn.state.served:
