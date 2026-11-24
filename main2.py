@@ -53,16 +53,12 @@ COLORDICT = {# tissues
 CELLDIM = hv.dim("cell_type").categorize("Set1", default='#999999')
 TISSUEDIM = hv.dim("tissue").categorize(COLORDICT, default='#999999')
 SEXDIM = hv.dim("sex").categorize({"male": "#377eb8", "female": "#f781bf"}, default = '#999999')
-AGEDIM = hv.dim("age")
+
 def get_colordict(items):
     num_items = len(items)
     if num_items<9:
         palette = Muted
     else: palette = Category20
-    print(palette)
-    print(palette.keys())
-    print(palette[num_items])
-
 
     dict = {}
     for i, item in enumerate(items):
@@ -104,6 +100,7 @@ class scRNAViewer(param.Parameterized):
     cdict = {}
     for var in color_var_options:
         cdict[var] = get_colordict(list(UMAP_data[var].unique()))
+        cdict["healthy_flag"] = get_colordict(list(lasso_data["test_preds"]["healthy_flag"].unique()))
 
     color_by = param.Selector(default="cell_type", 
                               objects=color_var_options) # age doesn't really work (non-categorical)
@@ -112,6 +109,7 @@ class scRNAViewer(param.Parameterized):
     selected_tissues = param.ListSelector(objects=["lung", "blood", "breast", 
                                                    "uvea", "ovary", "colorectum", 
                                                    "liver", "skin epidermis"])
+    age_range = param.Range(default=(20,100), bounds=(20,100))
 
 
 
@@ -124,7 +122,7 @@ class scRNAViewer(param.Parameterized):
         if by == "donor":
                     formatter = "%d"
         else:
-                    formatter = NumeralTickFormatter(format="0.0a")#"%0.0f" # TODO fix
+                    formatter = NumeralTickFormatter(format="0.0a")
         kwargs = {"default_tools":  [],
                       "yformatter":     formatter,
                       "xrotation":      35,
@@ -221,15 +219,45 @@ class scRNAViewer(param.Parameterized):
                                         ).opts(default_tools=[], tools=["reset"])
         return overlay
 
+    @param.depends("selected_cell_types", "selected_tissues", "age_range")
+    def age_hist(self):
+        from bokeh.models import NumeralTickFormatter
+        # get data
+        data = self.UMAP_data
+        if not ((self.selected_cell_types == None) or (self.selected_cell_types==[])): 
+            data = data.filter(cond=data.cell_type.isin(self.selected_cell_types))       
+        if not ((self.selected_tissues == None) or (self.selected_tissues==[])):
+            data = data.filter(cond=data.tissue.isin(self.selected_tissues))
+
+        # by cell
+        print(np.histogram(data["age"].dropna()))
+        hist = hv.Histogram(np.histogram(data["age"].dropna(), 
+                                         bins=int((max(data["age"])-min(data["age"])/2))))
+
+        # by donor TODO: tabs or show both or somthing
+        #hist_by_donor = hv.Histogram(np.histogram([age for age in data.groupby("donor_id")["age"].mean()]))
+        return hist.opts(height=100, toolbar=None, ylabel="", xlabel="", 
+                         title="age histogram (by cell)", 
+                         yformatter = NumeralTickFormatter(format="0a"), default_tools=[], 
+                         tools=["hover"],
+                         color=hv.dim('x').bin(bins=[min(data["age"]), self.age_range[0], 
+                                                     self.age_range[1], max(data["age"])], 
+                                               labels=['#DDDDDD', 'blue', '#DDDDDD']))
+
+
+    
     @param.depends("selected_cell_types", "selected_tissues", "color_by") # todo: add by param
     def lasso_plots(self):
         """create lasso prediction vs true age scatter plots"""
         by="tissue" # TEMP
         #if by=="tissue":
-
+        if self.color_by=="sample_type": c="healthy_flag"
+        else: c= self.color_by
 
         alert = pn.ui.Alert(title="Note", object="blood has too few donors to do a regression", 
                             severity="info", closed=True)
+        alert2 = pn.ui.Alert(title="Note", object="sample_type doesn't apply to by-donor data, showing patient healthy status instead", 
+                                    severity="info", closed=not (self.color_by=="sample_type"))
 
         # get data
         preds = self.lasso_data["test_preds"]
@@ -253,11 +281,8 @@ class scRNAViewer(param.Parameterized):
         ncol=2
         plot_list = []
 
-        cmap = self.cdict[self.color_by]
-        colors = hv.dim(self.color_by).categorize(cmap)
-        #[cmap[y] for y in preds[self.color_by].unique()]
-        print(preds[self.color_by].unique())
-        print(colors)
+        cmap = self.cdict[c]
+        colors = hv.dim(c).categorize(cmap)
 
         for x in preds[by].unique(): # make plot for each category in "by"                
 
@@ -275,7 +300,7 @@ class scRNAViewer(param.Parameterized):
 
                      # TODO: panel alert if blood is selected
             p = preds[(preds[by]==x)].hvplot(kind="scatter", x="true_age", y="median", 
-                            by=self.color_by, color=colors, 
+                            by=c, color=colors, 
                             hover_cols=["true_age", "donor", "median", "cell_type"], 
                             size=20, line_color = "black", line_width=0.75,
                             ylabel = ylabel, title=x,
@@ -293,7 +318,7 @@ class scRNAViewer(param.Parameterized):
             plot_list.append(slope*id_line*p*corr)
             layout = hv.Layout(plot_list).cols(ncol)
              
-        return pn.ui.Column(alert, pn.pane.HoloViews(layout)) # todo: move legend to free plot at the end
+        return pn.ui.Column(alert2, alert, pn.pane.HoloViews(layout)) # todo: move legend to free plot at the end
 
     @param.depends("selected_cell_types", "selected_tissues", "color_by")
     def lasso_table(self):
@@ -313,17 +338,22 @@ class scRNAViewer(param.Parameterized):
 #########################################
 m=20
 test = scRNAViewer()
-sidebar = pn.Param(test.param, show_name=False,
+sidebar = pn.ui.Column(pn.Param(test.param, show_name=False,
                    widgets={
     'color_by': {"widget_type": pn.ui.Pill, "size": "small",
                  "description": "variable to color plots by"},
     'selected_tissues': {"widget_type": pn.ui.MultiPill, "size": "small",
                             "description": "select tissues to filter by"},
     'selected_cell_types': {"widget_type": pn.ui.MultiPill, "size": "small",
-                            "description": "select cell types to filter by"}}
-)
-UMAP_and_bars = pn.ui.Row(test.UMAP_plot, pn.ui.Tabs(("by cell", test.cell_bars),
-                                       ("by donor", test.donor_bars)))
+                            "description": "select cell types to filter by"},
+    'age_range': {"widget_type": pn.ui.IntRangeSlider, "size": "small",
+                  "description": "select age range to display"}}
+    ),
+    pn.pane.HoloViews(test.age_hist, width=300))
+
+UMAP_and_bars = pn.ui.Column(pn.ui.Row(test.UMAP_plot, pn.ui.Tabs(("by cell", test.cell_bars),
+                                       ("by donor", test.donor_bars))),
+                             pn.pane.HoloViews(test.age_hist, sizing_mode="stretch_width"))
 
 LASSO_eval = pn.ui.Row(test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both")
 
@@ -331,6 +361,10 @@ LASSO_eval = pn.ui.Row(test.lasso_plots, test.lasso_table, margin=m, sizing_mode
 layout = pn.ui.Row(sidebar, pn.ui.Tabs(("Overview", UMAP_and_bars),
                                        ("Lasso eval", LASSO_eval),
                                        ("Gene Explorer", "test")))
+page = pn.ui.Page(
+    main = [layout],
+    sidebar = [sidebar]
+)
 
 if pn.state.served:
     layout.servable()
