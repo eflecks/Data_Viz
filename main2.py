@@ -6,9 +6,11 @@ import param
 import hvplot.pandas
 import holoviews as hv
 from holoviews import dim, opts
+from bokeh.palettes import Colorblind, Category20, Muted
 
 hv.extension("bokeh")
 pn.extension()
+
 
 COLORDICT = {# tissues           
                         "lung":  '#ffff33',
@@ -48,10 +50,24 @@ COLORDICT = {# tissues
                         "male": "#377eb8", 
                         "female": "#f781bf", 
                         "unknown": "#999999"}
-CELLDIM = hv.dim("cell_type").categorize(COLORDICT, default='#999999')
+CELLDIM = hv.dim("cell_type").categorize("Set1", default='#999999')
 TISSUEDIM = hv.dim("tissue").categorize(COLORDICT, default='#999999')
 SEXDIM = hv.dim("sex").categorize({"male": "#377eb8", "female": "#f781bf"}, default = '#999999')
 AGEDIM = hv.dim("age")
+def get_colordict(items):
+    num_items = len(items)
+    if num_items<9:
+        palette = Muted
+    else: palette = Category20
+    print(palette)
+    print(palette.keys())
+    print(palette[num_items])
+
+
+    dict = {}
+    for i, item in enumerate(items):
+        dict[item] = palette[num_items][i]
+    return dict
 
 
 @pn.cache # only read data once
@@ -84,9 +100,13 @@ class scRNAViewer(param.Parameterized):
     UMAP_data = get_UMAP_data()
     lasso_data = get_lasso_results()
 
+    color_var_options = ["cell_type", "tissue", "sex", "sample_type", "study"]
+    cdict = {}
+    for var in color_var_options:
+        cdict[var] = get_colordict(list(UMAP_data[var].unique()))
+
     color_by = param.Selector(default="cell_type", 
-                              objects=["cell_type", "tissue", "sex", 
-                                       "sample_type", "study"]) # age doesn't really work (non-categorical)
+                              objects=color_var_options) # age doesn't really work (non-categorical)
     selected_cell_types = param.ListSelector(objects=["TCD4", "TCD8", "B cell", 
                                                       "mononuclear phagocyte"])
     selected_tissues = param.ListSelector(objects=["lung", "blood", "breast", 
@@ -99,10 +119,7 @@ class scRNAViewer(param.Parameterized):
     @param.depends("selected_cell_types", "selected_tissues", "color_by")
     def distribution_bars(self, plot_var, by):
         from bokeh.models import NumeralTickFormatter
-        if self.color_by=="age":
-            cmap = "viridis"
-        else:
-            cmap = COLORDICT
+        cmap = self.cdict[self.color_by]
         #plot_var, by = "cell_type", "donor"
         if by == "donor":
                     formatter = "%d"
@@ -121,7 +138,8 @@ class scRNAViewer(param.Parameterized):
                       "min_width":      200,
                       "title":          f"{plot_var.replace("_"," ")} distribution by {by}",
                       "ylabel":         f"{by}s",
-                      "axiswise":       True # prevent errors
+                      "axiswise":       True, # prevent errors
+                      "aspect":0.5
                       #"width": 500,
                       #"height": 250
                       }
@@ -188,7 +206,8 @@ class scRNAViewer(param.Parameterized):
         if not ((self.selected_tissues == None) or (self.selected_tissues==[])):
             data = data.filter(cond=data.tissue.isin(self.selected_tissues))
 
-        colors = [COLORDICT[x] for x in data[self.color_by].unique()]
+        cmap = self.cdict[self.color_by]
+        colors = [cmap[x] for x in data[self.color_by].unique()]
         overlay = data.hvplot("Umap_1", "Umap_2", by=self.color_by, kind="scatter", 
                                      color=colors,
                                         size=1, hover=False,
@@ -206,9 +225,8 @@ class scRNAViewer(param.Parameterized):
     def lasso_plots(self):
         """create lasso prediction vs true age scatter plots"""
         by="tissue" # TEMP
-        if by=="tissue":
-            selected = self.selected_tissues
-        else: selected = self.selected_cell_types
+        #if by=="tissue":
+
 
         alert = pn.ui.Alert(title="Note", object="blood has too few donors to do a regression", 
                             severity="info", closed=True)
@@ -234,7 +252,14 @@ class scRNAViewer(param.Parameterized):
         # aggregate plots
         ncol=2
         plot_list = []
-        for x in preds[by].unique(): # make plot for each category                    
+
+        cmap = self.cdict[self.color_by]
+        colors = hv.dim(self.color_by).categorize(cmap)
+        #[cmap[y] for y in preds[self.color_by].unique()]
+        print(preds[self.color_by].unique())
+        print(colors)
+
+        for x in preds[by].unique(): # make plot for each category in "by"                
 
             # remove labels except for first in row
             if len(plot_list)%ncol != 0: ylabel = ""
@@ -245,8 +270,8 @@ class scRNAViewer(param.Parameterized):
             s = metrics[(metrics[by]==x)]["lin_slope"].mean()
             i = metrics[(metrics[by]==x)]["intercept"].mean()
 
-            colors = [COLORDICT[y] for y in preds[self.color_by].unique()]
-            print(colors)
+            
+            #print(colors)
 
                      # TODO: panel alert if blood is selected
             p = preds[(preds[by]==x)].hvplot(kind="scatter", x="true_age", y="median", 
