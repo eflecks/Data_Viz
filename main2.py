@@ -6,7 +6,7 @@ import param
 import hvplot.pandas
 import holoviews as hv
 from holoviews import dim, opts
-from bokeh.palettes import Colorblind, Category20, Muted
+from bokeh.palettes import Colorblind, Category20, Muted, Blues, Greens, Purples, YlOrBr
 
 hv.extension("bokeh")
 pn.extension()
@@ -55,15 +55,23 @@ CELLDIM = hv.dim("cell_type").categorize("Set1", default='#999999')
 TISSUEDIM = hv.dim("tissue").categorize(COLORDICT, default='#999999')
 SEXDIM = hv.dim("sex").categorize({"male": "#377eb8", "female": "#f781bf"}, default = '#999999')
 
-def get_colordict(items):
+def get_colordict(items, pal=None):
     num_items = len(items)
     if num_items<9:
         palette = Muted
     else: palette = Category20
+    if not pal==None:
+        palette = pal
 
     dict = {}
     for i, item in enumerate(items):
-        dict[item] = palette[num_items][i]
+        if (item=="other") or (item=="unknown"):
+            dict[item] = "#999999"
+        elif item=="female": 
+            dict[item] = "#f781bf"
+        elif item=="male":
+            dict[item] = "#377eb8"
+        else: dict[item] = palette[num_items][i]
     return dict
 
 
@@ -91,17 +99,23 @@ def get_lasso_results():
             "significant_genes": significant_genes,
             "metrics": metrics}
 
+@pn.cache
+def get_all_tissue_lasso_data():
+    test_preds = pd.read_csv("data/all_tissues_test_preds_noCV_gr.csv", index_col=0)
+    metrics = pd.read_csv("")
 
 
 class scRNAViewer(param.Parameterized):
     UMAP_data = get_UMAP_data()
     lasso_data = get_lasso_results()
+    all_tissue_lasso_data = get_all_tissue_lasso_data()
 
     color_var_options = ["cell_type", "tissue", "sex", "sample_type", "study"]
     cdict = {}
     for var in color_var_options:
         cdict[var] = get_colordict(list(UMAP_data[var].unique()))
-        cdict["healthy_flag"] = get_colordict(list(lasso_data["test_preds"]["healthy_flag"].unique()))
+    cdict["healthy_flag"] = get_colordict(list(lasso_data["test_preds"]["healthy_flag"].unique()))
+   
 
     color_by = param.Selector(default="cell_type", 
                               objects=color_var_options) # age doesn't really work (non-categorical)
@@ -111,6 +125,8 @@ class scRNAViewer(param.Parameterized):
                                                    "uvea", "ovary", "colorectum", 
                                                    "liver", "skin epidermis"])
     age_range = param.Range(default=(20,100), bounds=(20,100))
+
+    lasso_by = param.Selector(default="tissue", objects=["tissue", "cell_type", "none"])
 
 
 
@@ -198,10 +214,10 @@ class scRNAViewer(param.Parameterized):
                       sizing_mode="stretch_width", max_height=500)
         return by_donor
 
-    @param.depends("selected_cell_types", "selected_tissues", "color_by", "age_range")
+    @param.depends("selected_cell_types", "selected_tissues", "age_range")
     def lowl_celltype_bars(self, plot_var, by):
         from bokeh.models import NumeralTickFormatter
-        cmap = self.cdict[self.color_by]
+        
         if by == "donor":
                     formatter = "%d"
         else:
@@ -212,7 +228,7 @@ class scRNAViewer(param.Parameterized):
                       "show_legend":    False,
                       "xlabel":         "",
                       "tools":          ["hover", "save"],
-                      "cmap":           cmap,
+                      #"cmap":           cmap,
                       "multi_level":    False, 
                       "responsive":     True, 
                       "min_height":     150, 
@@ -226,6 +242,7 @@ class scRNAViewer(param.Parameterized):
                       }
         data = self.UMAP_data
         
+        
         # get data group counts (grouped by: tissue or cell_type and color_var)
         if not ((self.selected_cell_types == None) or (self.selected_cell_types==[])): 
             data = data.filter(cond=data.cell_type.isin(self.selected_cell_types))
@@ -235,35 +252,36 @@ class scRNAViewer(param.Parameterized):
 
         if self.age_range != (20, 100):
             data = data.filter(cond=(data.age>self.age_range[0])&(data.age<self.age_range[1]))
-            
 
-        # make bar chart
-        if plot_var==self.color_by:
-            # no stacking or grouping
-            match by:
-                case "cell":
-                    bars = hv.Bars(data.groupby([plot_var])["donor_id"].count(), kdims=[plot_var])
-                case "donor":
-                    bars = hv.Bars(data.groupby([plot_var])["donor_id"].nunique(), kdims=[plot_var])
-            bars.opts(color=self.color_by, hover_tooltips=[(f"{by}s", f"@donor_id")], **kwargs)
+        #cdict["low_level_celltypes"] = {}
+        
+            #for ct in UMAP_data.cell_type.unique():
+            #    if ct=="other": continue
+           #     match ct:
+                #    case "TCD4": palette = Greens
+             #       case "TCD8": palette = Blues
+               #     case "B cell": palette = YlOrBr
+               #     case "mononuclear phagocyte": palette = Purples
+        
+              #  lowl = UMAP_data[UMAP_data.cell_type==ct].low_level_celltypes.unique()
+              #  print(lowl)
+               # cdict["low_level_celltypes"] = cdict["low_level_celltypes"] | get_colordict(lowl, palette)
 
-        else: # stack bars
-            match by:
-                case "cell": 
-                    stack = True
-                    bars = hv.Bars(data.groupby([plot_var, self.color_by])["donor_id"].count(), 
+        plot_list = []
+        for ct in data["cell_type"].unique():
+            if ct=="other": continue
+
+            cmap = self.cdict["cell_type"]
+
+            bars = hv.Bars(data.groupby([plot_var, self.color_by])["donor_id"].count(), 
                                    kdims=[plot_var, self.color_by])
-                case "donor":
-                    stack = False
-                    bars = hv.Bars(data.groupby([plot_var, self.color_by])["donor_id"].nunique(), 
-                                   kdims=[plot_var, self.color_by])
-            
                             
                     
-            bars.opts(stacked=stack,
+            bars.opts(stacked=True,
                       hover_tooltips=[(self.color_by.replace("_", " "), f"@{self.color_by}"), 
                                               (f"{by}s", f"@donor_id")], **kwargs)
-            
+            plot_list.append(bars)
+            layout = hv.Layout(plot_list).cols(4)
         return pn.pane.HoloViews(bars, sizing_mode="stretch_both")
 
 
@@ -312,13 +330,8 @@ class scRNAViewer(param.Parameterized):
             data = data.filter(cond=data.tissue.isin(self.selected_tissues))
 
         # by cell
-        print(np.histogram(data["age"].dropna()))
         hist = hv.Histogram(np.histogram(data["age"].dropna(), 
                                          bins=int((max(data["age"])-min(data["age"])))))
-
-        # by donor TODO: tabs or show both or somthing
-        print(np.histogram([age for age in data.dropna().groupby("donor_id")["age"].mean()],
-                                     bins=int((max(data["age"])-min(data["age"])))))
         hist_by_donor = hv.Histogram(np.histogram([age for age in data.dropna().groupby("donor_id")["age"].mean()],
                                      bins=int((max(data["age"])-min(data["age"])))))
         hist.opts(height=100, toolbar=None, ylabel="", xlabel="", axiswise=True, 
@@ -340,11 +353,10 @@ class scRNAViewer(param.Parameterized):
 
 
     
-    @param.depends("selected_cell_types", "selected_tissues", "color_by", "age_range") # todo: add by param
+    @param.depends("selected_cell_types", "selected_tissues", "color_by", "age_range", "lasso_by") # todo: add by param
     def lasso_plots(self):
         """create lasso prediction vs true age scatter plots"""
-        by="tissue" # TEMP
-        #if by=="tissue":
+        by = self.lasso_by
         if self.color_by=="sample_type": c="healthy_flag"
         else: c= self.color_by
 
@@ -382,6 +394,31 @@ class scRNAViewer(param.Parameterized):
         cmap = self.cdict[c]
         colors = hv.dim(c).categorize(cmap)
 
+        if by == "none":
+            r = metrics["pearson_corr"].mean()
+            s = metrics["lin_slope"].mean()
+            i = metrics["intercept"].mean()
+            
+                        
+            p = preds.hvplot(kind="scatter", x="true_age", y="median", 
+                            by=c, color=colors, 
+                            hover_cols=["true_age", "donor", "median", "cell_type"], 
+                            size=20, line_color = "black", line_width=0.75,
+                            ylabel = "median predicted age (test set)", title="test predictions",
+                            xlabel="true chronological age", marker="circle", responsive=True, aspect=1,
+                            min_height=250, max_height=500, frame_height=500, legend="bottom", legend_opts={"click_policy": "hide"},
+                            legend_cols=2)
+            p.opts(hover_tooltips=[("donor", "@donor"), ("age", "@true_age"),
+                                   ("prediction", "@median"), ("cell type", "@cell_type")],
+                    default_tools=[], tools=["save", "hover"])
+                     
+                     
+            slope = hv.Curve([(20,20*s+i), (100,100*s+i)]).opts(line_dash="dashed", color="#000000", line_width=1.5)
+                        # TODO: label
+            corr = hv.Text(35, 95, f'r = {r:.3f}')
+
+            return slope*id_line*p*corr
+        
         for x in preds[by].unique(): # make plot for each category in "by"                
 
             # remove labels except for first in row
@@ -394,17 +431,14 @@ class scRNAViewer(param.Parameterized):
             i = metrics[(metrics[by]==x)]["intercept"].mean()
 
             
-            #print(colors)
-
-                     # TODO: panel alert if blood is selected
             p = preds[(preds[by]==x)].hvplot(kind="scatter", x="true_age", y="median", 
                             by=c, color=colors, 
                             hover_cols=["true_age", "donor", "median", "cell_type"], 
                             size=20, line_color = "black", line_width=0.75,
                             ylabel = ylabel, title=x,
                             xlabel="true chronological age", marker="circle", responsive=True, aspect=1,
-                            min_height=250, max_height=500, legend="bottom", legend_opts={"click_policy": "hide"},
-                            legend_cols=3)
+                            min_height=250, max_height=500, frame_height=200, legend="bottom", legend_opts={"click_policy": "hide"},
+                            legend_cols=2)
             p.opts(hover_tooltips=[("donor", "@donor"), ("age", "@true_age"),
                                    ("prediction", "@median"), ("cell type", "@cell_type")],
                    default_tools=[], tools=["save", "hover"])
@@ -445,14 +479,20 @@ sidebar = pn.ui.Column(pn.Param(test.param, show_name=False,
     'selected_cell_types': {"widget_type": pn.ui.MultiPill, "size": "small",
                             "description": "select cell types to filter by"},
     'age_range': {"widget_type": pn.ui.IntRangeSlider, "size": "small",
-                  "description": "select age range to display"}}
+                  "description": "select age range to display"}},
+                  parameters = ["color_by", "selected_tissues", "selected_cell_types", "age_range"]
     ),
     test.age_hist)
 
 UMAP_and_bars = pn.ui.Column(pn.ui.Row(test.UMAP_plot, pn.ui.Tabs(("by cell", test.cell_bars),
                                        ("by donor", test.donor_bars))))
 
-LASSO_eval = pn.ui.Column(test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both", height=500)
+LASSO_eval = pn.ui.Column(pn.Param(test.param, show_name=False,
+                widgets={'lasso_by': {"widget_type": pn.ui.Pill, "size": "small", 
+                                      "description": "separate into plots by this variable, none for all predictions in the same plot", 
+                                      "name": "separate by"}},
+                parameters = ["lasso_by"]),
+    test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both", height=500)
 
 
 layout = pn.ui.Row(sidebar, pn.ui.Tabs(("Overview", UMAP_and_bars),
