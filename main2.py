@@ -148,6 +148,14 @@ class scRNAViewer(param.Parameterized):
 
     graph_threshold = param.Number(default=0.25, bounds=(0,1))
 
+    import itertools
+    celltypes = ["TCD4", "TCD8", "B cell", "mononuclear phagocyte"]
+    tissues = ["lung", "breast", "uvea", "ovary", "colorectum", 
+               "liver", "skin epidermis"]
+    combos = [f"{t}_{c}" for t,c in list(itertools.product(tissues, celltypes))]
+    selected_combo_1 = param.Selector(objects = combos)
+    selected_combo_2 = param.Selector(objects = combos)
+    cross_ref = param.Boolean(default=False)
 
 
     
@@ -507,7 +515,7 @@ class scRNAViewer(param.Parameterized):
                 if IoU<self.graph_threshold: continue
                 G.add_edge(Edge_df.index[i], Edge_df.columns[j], common_genes=Edge_df.iloc[i,j], IoU=IoU)
 
-        from bokeh.palettes import Cividis256
+
         if self.color_by =="cell_type":
             cmap = self.cdict[self.color_by]
             dim = "celltype"
@@ -517,17 +525,27 @@ class scRNAViewer(param.Parameterized):
 
         graph = hv.Graph.from_networkx(G, nx.layout.fruchterman_reingold_layout, k=1)\
             .opts(edge_line_width=hv.dim("IoU")*15, 
-                  edge_line_color=hv.dim("IoU")*1000,
+                  edge_line_color=hv.dim("IoU"),
                   node_radius=np.sqrt(hv.dim("n_genes")/1000000/np.pi),
-                  edge_cmap="Viridis",
+                  edge_cmap="Grey_r", colorbar=True,
                   node_color=hv.dim(dim).categorize(cmap, default='#999999'),
                   inspection_policy="edges",
-                  responsive=True, max_height=500, min_height=250,
-                  show_legend=True, legend_position='right',
-                  xlim=(-1.1, 1.1), ylim=(-1.1, 1.1), shared_axes=False)#, xaxis="bare", yaxis="bare")
+                  responsive=True, max_height=450, min_height=250,
+                  show_legend=True, legend_position='bottom',
+                  xlim=(-1.1, 1.1), ylim=(-1.1, 1.1), shared_axes=False, xaxis=None, yaxis=None)
         return graph
 
-        
+
+    @param.depends("selected_combo_1", "selected_combo_2", "cross_ref", "color_by")
+    def venn_diagram(self):
+        from matplotlib.figure import Figure
+        from matplotlib_venn import venn2
+
+        fig = Figure()
+        ax = fig.subplots()
+        ax.venn2()
+
+        return pn.pane.Matplotlib(fig, dpi=144)
 
 
 #########################################
@@ -581,8 +599,3 @@ page = pn.ui.Page(
 
 if pn.state.served:
     layout.servable()
-
-
-# TODO: if only one celltype is selected, color by SUBTYPE instead?
-# decide which subtypes are important, define colorscale for it
-# make separate plot...
