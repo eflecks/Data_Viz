@@ -54,6 +54,14 @@ COLORDICT = {# tissues
 CELLDIM = hv.dim("cell_type").categorize("Set1", default='#999999')
 TISSUEDIM = hv.dim("tissue").categorize(COLORDICT, default='#999999')
 SEXDIM = hv.dim("sex").categorize({"male": "#377eb8", "female": "#f781bf"}, default = '#999999')
+LOWL_CDICT = {"TCD4_naive": '#238b45',
+                        "TCD4_reg":   '#74c476',
+                        "TCD4_ex":  '#bae4b3',
+                        "TCD4_em":   '#edf8e9',
+                        "TCD8_naive": '#3182bd',
+                        "TCD8_ex": '#9ecae1',
+                        "TCD8_em": '#deebf7'
+                        }
 
 def get_colordict(items, pal=None):
     num_items = len(items)
@@ -102,13 +110,23 @@ def get_lasso_results():
 @pn.cache
 def get_all_tissue_lasso_data():
     test_preds = pd.read_csv("data/all_tissues_test_preds_noCV_gr.csv", index_col=0)
-    metrics = pd.read_csv("")
+    #metrics = pd.read_csv("")
+
+@pn.cache
+def get_graph_data():
+    Edge_df = pd.read_csv("data/edges.csv", index_col=0)
+    Node_df = pd.read_csv("data/nodes.csv", index_col=0)
+
+    return {"edges": Edge_df,
+            "nodes": Node_df}
+
+
 
 
 class scRNAViewer(param.Parameterized):
     UMAP_data = get_UMAP_data()
     lasso_data = get_lasso_results()
-    all_tissue_lasso_data = get_all_tissue_lasso_data()
+    graph_data = get_graph_data()
 
     color_var_options = ["cell_type", "tissue", "sex", "sample_type", "study"]
     cdict = {}
@@ -127,6 +145,8 @@ class scRNAViewer(param.Parameterized):
     age_range = param.Range(default=(20,100), bounds=(20,100))
 
     lasso_by = param.Selector(default="tissue", objects=["tissue", "cell_type", "none"])
+
+    graph_threshold = param.Number(default=0.25, bounds=(0,1))
 
 
 
@@ -215,26 +235,23 @@ class scRNAViewer(param.Parameterized):
         return by_donor
 
     @param.depends("selected_cell_types", "selected_tissues", "age_range")
-    def lowl_celltype_bars(self, plot_var, by):
+    def lowl_celltype_bars(self):
         from bokeh.models import NumeralTickFormatter
         
-        if by == "donor":
-                    formatter = "%d"
-        else:
-                    formatter = NumeralTickFormatter(format="0.0a")
+                    #formatter = "%d"
+                    #formatter = NumeralTickFormatter(format="0.0a")
         kwargs = {"default_tools":  [],
-                      "yformatter":     formatter,
+                      "yformatter":     "%d",
                       "xrotation":      35,
                       "show_legend":    False,
                       "xlabel":         "",
                       "tools":          ["hover", "save"],
-                      #"cmap":           cmap,
+                      "cmap":           LOWL_CDICT,
                       "multi_level":    False, 
                       "responsive":     True, 
                       "min_height":     150, 
                       "min_width":      200,
-                      "title":          f"{plot_var.replace("_"," ")} distribution by {by}",
-                      "ylabel":         f"{by}s",
+                      #"ylabel":         f"{"cells"}s",
                       "axiswise":       True, # prevent errors
                       #"aspect":0.5
                       #"width": 500,
@@ -259,30 +276,21 @@ class scRNAViewer(param.Parameterized):
             #    if ct=="other": continue
            #     match ct:
                 #    case "TCD4": palette = Greens
-             #       case "TCD8": palette = Blues
-               #     case "B cell": palette = YlOrBr
-               #     case "mononuclear phagocyte": palette = Purples
-        
+             #       case "TCD8": palette = Blues        
               #  lowl = UMAP_data[UMAP_data.cell_type==ct].low_level_celltypes.unique()
               #  print(lowl)
                # cdict["low_level_celltypes"] = cdict["low_level_celltypes"] | get_colordict(lowl, palette)
 
         plot_list = []
-        for ct in data["cell_type"].unique():
-            if ct=="other": continue
+        for ct in ["TCD4", "TCD8"]:
+            d = data[data.cell_type==ct]
+            bars = hv.Bars(d.groupby("tissue")["low_level_celltypes"].value_counts()/d.groupby("tissue")["donor_id"].count(), 
+                                        kdims=["tissue", "low_level_celltypes"])
+            bars.opts(stacked=True, title=ct, **kwargs)
 
-            cmap = self.cdict["cell_type"]
-
-            bars = hv.Bars(data.groupby([plot_var, self.color_by])["donor_id"].count(), 
-                                   kdims=[plot_var, self.color_by])
-                            
-                    
-            bars.opts(stacked=True,
-                      hover_tooltips=[(self.color_by.replace("_", " "), f"@{self.color_by}"), 
-                                              (f"{by}s", f"@donor_id")], **kwargs)
             plot_list.append(bars)
-            layout = hv.Layout(plot_list).cols(4)
-        return pn.pane.HoloViews(bars, sizing_mode="stretch_both")
+            layout = hv.Layout(plot_list).cols(2)
+        return layout
 
 
 
@@ -307,7 +315,7 @@ class scRNAViewer(param.Parameterized):
         colors = [cmap[x] for x in data[self.color_by].unique()]
         overlay = data.hvplot("Umap_1", "Umap_2", by=self.color_by, kind="scatter", 
                                      color=colors,
-                                        size=1, hover=False,
+                                        size=1, alpha=0.1, hover=False,
                                         #hover_cols=["age", "cell_type", "sample_type"],
                                         #hover_tooltips=[("age", "@age"), ("cell type", "@cell_type"), ("sample type", "@sample_type")],
                                         legend="top", legend_cols=3,
@@ -353,7 +361,7 @@ class scRNAViewer(param.Parameterized):
 
 
     
-    @param.depends("selected_cell_types", "selected_tissues", "color_by", "age_range", "lasso_by") # todo: add by param
+    @param.depends("selected_cell_types", "selected_tissues", "color_by", "age_range", "lasso_by")
     def lasso_plots(self):
         """create lasso prediction vs true age scatter plots"""
         by = self.lasso_by
@@ -467,6 +475,61 @@ class scRNAViewer(param.Parameterized):
                     index=False, sizing_mode="stretch_both", max_height=800, min_height=500)
         return table
 
+
+    @param.depends("selected_cell_types", "selected_tissues", "color_by", "graph_threshold")
+    def model_graph(self):
+        Edge_df = self.graph_data["edges"]
+        Node_df = self.graph_data["nodes"]
+
+
+        import networkx as nx
+        G = nx.Graph()
+        for i in range(28):
+            if not ((self.selected_cell_types == None) or (self.selected_cell_types==[])): 
+                if not (Edge_df.index[i].split("_")[1] in self.selected_cell_types): continue
+
+            if not ((self.selected_tissues == None) or (self.selected_tissues==[])):
+                if not (Edge_df.index[i].split("_")[0] in self.selected_tissues): continue 
+
+            G.add_node(Edge_df.index[i], celltype= Edge_df.index[i].split("_")[1], tissue= Edge_df.index[i].split("_")[0],
+                                        n_genes= Node_df.loc[Node_df["name"]==Edge_df.index[i], "gene_count"].values[0])
+            for j in range(i+1, 28):
+                if not ((self.selected_cell_types == None) or (self.selected_cell_types==[])): 
+                    if not (Edge_df.columns[j].split("_")[1] in self.selected_cell_types): continue
+                
+                if not ((self.selected_tissues == None) or (self.selected_tissues==[])):
+                    if not (Edge_df.columns[j].split("_")[0] in self.selected_tissues): continue 
+
+
+                i_n = Node_df.loc[Node_df["name"]==Edge_df.index[i], "gene_count"].values[0]
+                j_n = Node_df.loc[Node_df["name"]==Edge_df.columns[j], "gene_count"].values[0]
+                IoU = Edge_df.iloc[i,j] / (i_n+j_n - Edge_df.iloc[i,j])
+                if IoU<self.graph_threshold: continue
+                G.add_edge(Edge_df.index[i], Edge_df.columns[j], common_genes=Edge_df.iloc[i,j], IoU=IoU)
+
+        from bokeh.palettes import Cividis256
+        if self.color_by =="cell_type":
+            cmap = self.cdict[self.color_by]
+            dim = "celltype"
+        else: 
+            cmap = self.cdict["tissue"]
+            dim = "tissue"
+
+        graph = hv.Graph.from_networkx(G, nx.layout.fruchterman_reingold_layout, k=1)\
+            .opts(edge_line_width=hv.dim("IoU")*15, 
+                  edge_line_color=hv.dim("IoU")*1000,
+                  node_radius=np.sqrt(hv.dim("n_genes")/1000000/np.pi),
+                  edge_cmap="Viridis",
+                  node_color=hv.dim(dim).categorize(cmap, default='#999999'),
+                  inspection_policy="edges",
+                  responsive=True, max_height=500, min_height=250,
+                  show_legend=True, legend_position='right',
+                  xlim=(-1.1, 1.1), ylim=(-1.1, 1.1), shared_axes=False)#, xaxis="bare", yaxis="bare")
+        return graph
+
+        
+
+
 #########################################
 m=20
 test = scRNAViewer()
@@ -487,17 +550,30 @@ sidebar = pn.ui.Column(pn.Param(test.param, show_name=False,
 UMAP_and_bars = pn.ui.Column(pn.ui.Row(test.UMAP_plot, pn.ui.Tabs(("by cell", test.cell_bars),
                                        ("by donor", test.donor_bars))))
 
+
 LASSO_eval = pn.ui.Column(pn.Param(test.param, show_name=False,
                 widgets={'lasso_by': {"widget_type": pn.ui.Pill, "size": "small", 
                                       "description": "separate into plots by this variable, none for all predictions in the same plot", 
                                       "name": "separate by"}},
                 parameters = ["lasso_by"]),
-    test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both", height=500)
+    test.lasso_plots, test.lasso_table, margin=m, sizing_mode="stretch_both", min_height=500)
+
+
+
+gene_explorer = pn.ui.Column(pn.Param(test.param, show_name=False,
+                                      widgets={"graph_threshold": {"widget_type": pn.ui.FloatSlider, "size": "small",
+                                                                   "description": "select lower similarity (IoU) threshold for displaying graph edges"}},
+                                        parameters = ["graph_threshold"]),
+    test.model_graph, margin=m, sizing_mode="stretch_both", min_height=500)
+
+
+
 
 
 layout = pn.ui.Row(sidebar, pn.ui.Tabs(("Overview", UMAP_and_bars),
                                        ("Lasso eval", LASSO_eval),
-                                       ("Gene Explorer", "test")))
+                                       ("Gene Explorer", gene_explorer)))
+
 page = pn.ui.Page(
     main = [layout],
     sidebar = [sidebar]

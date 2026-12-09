@@ -1,0 +1,29 @@
+,tissue,cell_type,name,gene_count
+0,breast,TCD4,breast_TCD4,7651
+1,breast,TCD8,breast_TCD8,5577
+2,breast,mononuclear phagocyte,breast_mononuclear phagocyte,4550
+3,breast,B cell,breast_B cell,3540
+4,lung,TCD4,lung_TCD4,3526
+5,lung,TCD8,lung_TCD8,3668
+6,lung,mononuclear phagocyte,lung_mononuclear phagocyte,4758
+7,lung,B cell,lung_B cell,3490
+8,uvea,TCD4,uvea_TCD4,6759
+9,uvea,TCD8,uvea_TCD8,6369
+10,uvea,mononuclear phagocyte,uvea_mononuclear phagocyte,5195
+11,uvea,B cell,uvea_B cell,3005
+12,skin epidermis,TCD4,skin epidermis_TCD4,5756
+13,skin epidermis,TCD8,skin epidermis_TCD8,5916
+14,skin epidermis,mononuclear phagocyte,skin epidermis_mononuclear phagocyte,1158
+15,skin epidermis,B cell,skin epidermis_B cell,5381
+16,colorectum,TCD4,colorectum_TCD4,7207
+17,colorectum,TCD8,colorectum_TCD8,7867
+18,colorectum,mononuclear phagocyte,colorectum_mononuclear phagocyte,8579
+19,colorectum,B cell,colorectum_B cell,7038
+20,ovary,TCD4,ovary_TCD4,4807
+21,ovary,TCD8,ovary_TCD8,5307
+22,ovary,mononuclear phagocyte,ovary_mononuclear phagocyte,5883
+23,ovary,B cell,ovary_B cell,3974
+24,liver,TCD4,liver_TCD4,3132
+25,liver,TCD8,liver_TCD8,3949
+26,liver,mononuclear phagocyte,liver_mononuclear phagocyte,4717
+27,liver,B cell,liver_B cell,3812
