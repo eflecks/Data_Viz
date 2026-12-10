@@ -7,3 +7,8 @@ The source data for this project (not provided because of file size) was sourced
 
 the data is available on cellXgene at the following link:
 https://datasets.cellxgene.cziscience.com/a224abb3-7161-4a35-adc0-029b27bd4c48.h5ad
+
+
+### Run visualization
+run the following in the repository folder:
+```panel serve main.py```
