@@ -120,13 +120,16 @@ def get_graph_data():
     return {"edges": Edge_df,
             "nodes": Node_df}
 
-
+@pn.cache
+def get_pathway_freqs():
+    return pd.read_csv("data/pathways_freqs.csv", index_col=0)
 
 
 class scRNAViewer(param.Parameterized):
     UMAP_data = get_UMAP_data()
     lasso_data = get_lasso_results()
     graph_data = get_graph_data()
+    pathways = get_pathway_freqs()
 
     color_var_options = ["cell_type", "tissue", "sex", "sample_type", "study"]
     cdict = {}
@@ -155,7 +158,6 @@ class scRNAViewer(param.Parameterized):
     combos = [f"{t}_{c}" for t,c in list(itertools.product(tissues, celltypes))]
     selected_combo_1 = param.Selector(objects = combos)
     selected_combo_2 = param.Selector(objects = combos)
-    cross_ref = param.Boolean(default=False)
 
 
     
@@ -536,16 +538,69 @@ class scRNAViewer(param.Parameterized):
         return graph
 
 
-    @param.depends("selected_combo_1", "selected_combo_2", "cross_ref", "color_by")
+    @param.depends("selected_combo_1", "selected_combo_2", "color_by")
     def venn_diagram(self):
-        from matplotlib.figure import Figure
+        import matplotlib.pyplot as plt
         from matplotlib_venn import venn2
+        from matplotlib_venn.layout.venn2 import DefaultLayoutAlgorithm
+        import matplotlib
+        matplotlib.use('agg')
 
-        fig = Figure()
-        ax = fig.subplots()
-        ax.venn2()
+        
+        Node_df = self.graph_data["nodes"]
+        first_count = Node_df[Node_df["name"]==self.selected_combo_1]["gene_count"].values[0]
 
-        return pn.pane.Matplotlib(fig, dpi=144)
+        fig, ax = plt.subplots(figsize=(5,5))
+
+        #print(self.selected_combo_1, self.selected_combo_2)
+        if self.selected_combo_1==None or self.selected_combo_2==None or self.selected_combo_1==self.selected_combo_2:
+            return "please select models to compare!"
+
+        Edge_df = self.graph_data["edges"]
+        second_count = Node_df[Node_df["name"]==self.selected_combo_2]["gene_count"].values[0]
+        intersection = Edge_df.loc[self.selected_combo_1, self.selected_combo_2]
+        #print(first_count, second_count, intersection)
+
+        if self.color_by=="cell_type":
+            col_A = self.cdict["cell_type"][self.selected_combo_1.split("_")[1]]
+            col_B = self.cdict["cell_type"][self.selected_combo_2.split("_")[1]]
+        else: # color by tissue
+            col_A = self.cdict["tissue"][self.selected_combo_1.split("_")[0]]
+            col_B = self.cdict["tissue"][self.selected_combo_2.split("_")[0]]
+        
+        ax = venn2(subsets=(first_count, second_count, intersection), 
+                 set_labels=(self.selected_combo_1, self.selected_combo_2),
+                 set_colors=("blue", "red"), alpha=0.7,
+                 layout_algorithm=DefaultLayoutAlgorithm(fixed_subset_sizes=(first_count,second_count,intersection)))
+
+        plt.close(fig)
+
+        return pn.pane.Matplotlib(fig, dpi=80, tight=True)
+
+
+    @pn.depends("selected_combo_1", "selected_combo_2", "color_by")
+    def pathway_bars(self):
+        data = self.pathways
+        if self.selected_combo_1==None or self.selected_combo_2==None or self.selected_combo_1==self.selected_combo_2:
+            return "please select models to compare!"
+        
+        freqs = (data.loc[:, [self.selected_combo_1, self.selected_combo_2]].drop("total_genes", axis=0)\
+                 .sort_values(by=self.selected_combo_1, ascending=False).stack()).reset_index()\
+                 .rename({"level_0": "pathway", "level_1": "model", 0: "frequency"}, axis=1)
+        freqs.pathway = freqs.pathway.apply(lambda x: x.replace("HALLMARK_", ""))
+
+        #print(freqs.head(16))
+        bars = hv.Bars(freqs.head(16), kdims=["pathway", "model"]).opts(
+            multi_level=False, #invert_axes=True,
+            responsive=True, min_width=500, min_height=400,
+            xrotation=35,
+            legend_position="top"
+        )
+
+        return bars
+        
+
+
 
 
 #########################################
@@ -582,7 +637,14 @@ gene_explorer = pn.ui.Column(pn.Param(test.param, show_name=False,
                                       widgets={"graph_threshold": {"widget_type": pn.ui.FloatSlider, "size": "small",
                                                                    "description": "select lower similarity (IoU) threshold for displaying graph edges"}},
                                         parameters = ["graph_threshold"]),
-    test.model_graph, margin=m, sizing_mode="stretch_both", min_height=500)
+    test.model_graph, 
+    pn.Param(test.param, show_name=False,
+             widgets={"selected_combo_1": {"widget_type": pn.ui.Select, "size": "small",
+                                           "description": "select first model for comparison"},
+                      "selected_combo_2": {"widget_type": pn.ui.Select, "size": "small",
+                                           "description": "select second model for comparison"}},
+             parameters = ["selected_combo_1", "selected_combo_2"], default_layout=pn.Row),
+             pn.ui.Row(test.venn_diagram, test.pathway_bars), margin=m, sizing_mode="stretch_both")
 
 
 
