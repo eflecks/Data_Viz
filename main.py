@@ -423,7 +423,8 @@ class scRNAViewer(param.Parameterized):
                             hover_cols=["true_age", "donor", "median", "cell_type"], 
                             size=20, line_color = "black", line_width=0.75,
                             ylabel = "median predicted age (test set)", title="test predictions",
-                            xlabel="true chronological age", marker="circle", responsive=True, aspect=1,
+                            xlabel="true chronological age", marker="circle", responsive=True, 
+                            aspect=1,
                             min_height=250, max_height=500, frame_height=500, legend="bottom", legend_opts={"click_policy": "hide"},
                             legend_cols=2)
             p.opts(hover_tooltips=[("donor", "@donor"), ("age", "@true_age"),
@@ -644,7 +645,7 @@ gene_explorer = pn.ui.Column(pn.Param(test.param, show_name=False,
                       "selected_combo_2": {"widget_type": pn.ui.Select, "size": "small",
                                            "description": "select second model for comparison"}},
              parameters = ["selected_combo_1", "selected_combo_2"], default_layout=pn.Row),
-             pn.ui.Row(test.venn_diagram, test.pathway_bars), margin=m, sizing_mode="stretch_both")
+             pn.ui.Row(test.venn_diagram, test.pathway_bars, sizing_mode="stretch_both"), margin=m, sizing_mode="stretch_both")
 
 
 
